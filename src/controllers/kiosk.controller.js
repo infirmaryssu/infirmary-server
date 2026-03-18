@@ -29,13 +29,58 @@ async function kioskCheckIn(req, res) {
       if (!payload) {
         return res.status(400).json({ message: 'Missing QR payload.' });
       }
-      let decoded;
-      try {
-        decoded = JSON.parse(payload);
-      } catch {
+
+      const extractId = (value) => {
+        if (!value) return null;
+
+        if (typeof value === 'string') {
+          // Support scanners that return plain IDs instead of JSON.
+          const studentMatch = value.match(/\bNS-\d+\b/i);
+          const employeeMatch = value.match(/\bEM-\d+\b/i);
+          return studentMatch?.[0]?.toUpperCase() || employeeMatch?.[0]?.toUpperCase() || null;
+        }
+
+        if (typeof value === 'object') {
+          const student = value.studentNumber || value.student_number || null;
+          const employee = value.employeeNumber || value.employee_number || null;
+          if (typeof student === 'string' && student) return student.toUpperCase();
+          if (typeof employee === 'string' && employee) return employee.toUpperCase();
+          return null;
+        }
+
+        return null;
+      };
+
+      let decoded = null;
+      if (typeof payload === 'object') {
+        decoded = payload;
+      } else {
+        const payloadStr = String(payload).trim();
+        try {
+          decoded = JSON.parse(payloadStr);
+        } catch {
+          // Keep decoded as null; we'll fall back to regex extraction below.
+        }
+
+        // Some scanners may double-escape; try parsing again if the whole string is quoted.
+        if (!decoded && payloadStr.startsWith('"') && payloadStr.endsWith('"')) {
+          try {
+            decoded = JSON.parse(payloadStr.slice(1, -1));
+          } catch {
+            // ignore
+          }
+        }
+
+        idValue = extractId(decoded) || extractId(payloadStr);
+      }
+
+      if (!idValue) {
+        idValue = extractId(decoded) || extractId(payload);
+      }
+
+      if (!idValue) {
         return res.status(400).json({ message: 'Invalid QR payload.' });
       }
-      idValue = decoded.studentNumber || decoded.employeeNumber || null;
     } else if (mode === 'id') {
       idValue = (req.body && req.body.id) || null;
     } else {
