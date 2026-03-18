@@ -17,10 +17,53 @@ async function findUserByEmail(email) {
 }
 
 async function findUserByStudentNumber(studentNumber) {
+  const raw = String(studentNumber || '');
+  const normalized = raw.trim().toUpperCase();
+  if (!normalized) return null;
+
+  const noSpaces = normalized.replace(/\s+/g, '');
+  const withoutNsPrefix = normalized.startsWith('NS-') ? normalized.slice(3) : normalized;
+  const withNsPrefix = normalized.startsWith('NS-') ? normalized : `NS-${withoutNsPrefix}`;
+
+  const candidates = Array.from(
+    new Set([normalized, noSpaces, withoutNsPrefix, withNsPrefix].filter(Boolean))
+  );
+
+  const { data: byCandidates, error: candidateErr } = await supabase
+    .from(TABLE)
+    .select('*')
+    .in('student_number', candidates)
+    .limit(1)
+    .maybeSingle();
+
+  if (candidateErr) throw candidateErr;
+  if (byCandidates) return byCandidates;
+
+  // Fallback for legacy rows that may contain hidden spaces or mixed formatting.
+  const fallbackPattern = withoutNsPrefix.replace(/[%_]/g, '\\$&');
   const { data, error } = await supabase
     .from(TABLE)
     .select('*')
-    .eq('student_number', studentNumber)
+    .ilike('student_number', `%${fallbackPattern}%`)
+    .limit(1)
+    .maybeSingle();
+
+  if (error) throw error;
+  return data || null;
+}
+
+async function findUserByEmployeeNumber(employeeNumber) {
+  const normalized = String(employeeNumber || '').trim().toUpperCase();
+  if (!normalized) return null;
+
+  const candidates = Array.from(
+    new Set([normalized, normalized.replace(/\s+/g, '')].filter(Boolean))
+  );
+
+  const { data, error } = await supabase
+    .from(TABLE)
+    .select('*')
+    .in('employee_number', candidates)
     .limit(1)
     .maybeSingle();
 
@@ -143,6 +186,7 @@ async function updatePasswordById(userId, newPassword) {
 module.exports = {
   findUserByEmail,
   findUserByStudentNumber,
+  findUserByEmployeeNumber,
   createUser,
   verifyPassword,
   updatePasswordById,

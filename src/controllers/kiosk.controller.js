@@ -3,13 +3,32 @@ const { createQueueEntry } = require('../models/queue.model');
 const { create: createNotification } = require('../models/notification.model');
 const { supabase } = require('../config/supabase');
 
+function formatDateInTimeZone(date, timeZone) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const year = parts.find((part) => part.type === 'year')?.value;
+  const month = parts.find((part) => part.type === 'month')?.value;
+  const day = parts.find((part) => part.type === 'day')?.value;
+  return `${year}-${month}-${day}`;
+}
+
 async function findTodaysAppointmentByUserId(userId) {
-  const today = new Date().toISOString().slice(0, 10); // yyyy-MM-dd
+  // Support timezone differences between kiosk users and server runtime.
+  const now = new Date();
+  const serverUtcDay = now.toISOString().slice(0, 10);
+  const localDay = formatDateInTimeZone(now, Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
+  const manilaDay = formatDateInTimeZone(now, 'Asia/Manila');
+  const candidateDays = Array.from(new Set([serverUtcDay, localDay, manilaDay].filter(Boolean)));
+
   const { data, error } = await supabase
     .from('appointments')
     .select('*')
     .eq('user_id', userId)
-    .eq('appointment_date', today)
+    .in('appointment_date', candidateDays)
     .neq('status', 'Cancelled')
     .order('created_at', { ascending: false })
     .limit(1)
@@ -35,7 +54,7 @@ async function kioskCheckIn(req, res) {
 
         if (typeof value === 'string') {
           // Support scanners that return plain IDs instead of JSON.
-          const studentMatch = value.match(/\bNS-\d+\b/i);
+          const studentMatch = value.match(/\b(?:NS-\d+|\d{2}-\d+)\b/i);
           const employeeMatch = value.match(/\bEM-\d+\b/i);
           return studentMatch?.[0]?.toUpperCase() || employeeMatch?.[0]?.toUpperCase() || null;
         }
@@ -91,11 +110,23 @@ async function kioskCheckIn(req, res) {
       return res.status(400).json({ message: 'ID is required.' });
     }
 
+    const normalizedId = String(idValue).trim().toUpperCase();
     let user = null;
-    if (idValue.startsWith('NS-') || idValue.includes('-')) {
-      user = await findUserByStudentNumber(idValue);
-    } else if (idValue.startsWith('EM-')) {
-      user = await findUserByEmployeeNumber(idValue);
+
+    if (normalizedId.startsWith('EM-')) {
+      // Employee IDs must be checked against employee_number first.
+      user = await findUserByEmployeeNumber(normalizedId);
+      // Defensive fallback in case of old/migrated data.
+      if (!user) user = await findUserByStudentNumber(normalizedId);
+    } else if (normalizedId.startsWith('NS-') || normalizedId.includes('-')) {
+      // Student IDs are usually NS-xxxxx or legacy hyphenated formats.
+      user = await findUserByStudentNumber(normalizedId);
+      // Defensive fallback for wrongly encoded IDs in some QR/manual inputs.
+      if (!user) user = await findUserByEmployeeNumber(normalizedId);
+    } else {
+      // Unknown prefix: try both so manual input can still resolve.
+      user = await findUserByStudentNumber(normalizedId);
+      if (!user) user = await findUserByEmployeeNumber(normalizedId);
     }
 
     if (!user) {
