@@ -7,6 +7,7 @@ const {
   updateStatus,
   countByDateAndSlot,
   countByUserAndDate,
+  cancelLapsedOngoingAppointments,
 } = require('../models/appointment.model');
 const { findByTimeSlot } = require('../models/slotDefinition.model');
 const { create: createNotification } = require('../models/notification.model');
@@ -81,6 +82,9 @@ async function book(req, res) {
 async function getMyAppointments(req, res) {
   try {
     const userId = req.user.id;
+    // Cancel any of this user's ongoing appointments that are already past
+    const todayStr = new Date().toISOString().slice(0, 10); // yyyy-MM-dd
+    await cancelLapsedOngoingAppointments(todayStr);
     const appointments = await findByUserId(userId);
     return res.json(appointments);
   } catch (err) {
@@ -92,6 +96,9 @@ async function getMyAppointments(req, res) {
 
 async function getAllAppointments(req, res) {
   try {
+    // System-wide cleanup: cancel all ongoing appointments whose date has lapsed
+    const todayStr = new Date().toISOString().slice(0, 10); // yyyy-MM-dd
+    await cancelLapsedOngoingAppointments(todayStr);
     const appointments = await findAll();
     return res.json(appointments);
   } catch (err) {

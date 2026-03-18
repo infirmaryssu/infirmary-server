@@ -88,6 +88,17 @@ async function updateStatus(id, status) {
   return buildAppointmentRow(data);
 }
 
+// Auto-cancel all "Ongoing" appointments whose appointment_date is before the given date
+async function cancelLapsedOngoingAppointments(cutoffDate) {
+  const { error } = await supabase
+    .from(TABLE)
+    .update({ status: 'Cancelled' })
+    .lt('appointment_date', cutoffDate)
+    .eq('status', 'Ongoing');
+
+  if (error) throw error;
+}
+
 async function countByDateAndSlot(date, timeSlot) {
   const { count, error } = await supabase
     .from(TABLE)
@@ -119,5 +130,6 @@ module.exports = {
   findAll,
   updateStatus,
   countByDateAndSlot,
-   countByUserAndDate,
+  countByUserAndDate,
+  cancelLapsedOngoingAppointments,
 };

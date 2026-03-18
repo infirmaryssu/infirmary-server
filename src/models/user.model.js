@@ -1,5 +1,6 @@
 const bcrypt = require('bcryptjs');
 const { supabase } = require('../config/supabase');
+const QRCode = require('qrcode');
 
 const TABLE = 'users_auth';
 
@@ -15,8 +16,45 @@ async function findUserByEmail(email) {
   return data || null;
 }
 
+async function findUserByStudentNumber(studentNumber) {
+  const { data, error } = await supabase
+    .from(TABLE)
+    .select('*')
+    .eq('student_number', studentNumber)
+    .limit(1)
+    .maybeSingle();
+
+  if (error) throw error;
+  return data || null;
+}
+
+function generateStudentNumber() {
+  const num = Math.floor(Math.random() * 100000);
+  return `NS-${String(num).padStart(5, '0')}`;
+}
+
+function generateEmployeeNumber() {
+  const num = Math.floor(Math.random() * 100000);
+  return `EM-${String(num).padStart(5, '0')}`;
+}
+
 async function createUser(payload) {
   const hashedPassword = await bcrypt.hash(payload.password, 10);
+
+  // Start with nulls so DB defaults (if any) are not used accidentally
+  let studentNumber = null;
+  let employeeNumber = null;
+
+  if (payload.userType === 'new') {
+    // Auto-generate student number for NEW students only
+    studentNumber = generateStudentNumber();
+  } else if (payload.userType === 'old') {
+    // OLD students must provide their existing student number
+    studentNumber = payload.studentNumber || null;
+  } else if (payload.userType === 'employee') {
+    // Employees get only an employee number
+    employeeNumber = generateEmployeeNumber();
+  }
 
   const insertData = {
     user_type: payload.userType,
@@ -26,6 +64,10 @@ async function createUser(payload) {
     email: payload.email.toLowerCase(),
     address: payload.address,
     phone: payload.phone,
+    student_number: studentNumber,
+    college: payload.college || null,
+    program: payload.program || null,
+    employee_number: employeeNumber,
     password_hash: hashedPassword,
   };
 
@@ -36,7 +78,51 @@ async function createUser(payload) {
     .single();
 
   if (error) throw error;
-  return data;
+  let user = data;
+
+  // Generate QR code payload based on assigned identifier
+  try {
+    let qrPayload = null;
+    if (user.user_type === 'new' || user.user_type === 'old') {
+      const idValue = user.student_number;
+      if (idValue) {
+        qrPayload = {
+          type: 'student',
+          userType: user.user_type,
+          studentNumber: idValue,
+          name: [user.first_name, user.last_name].filter(Boolean).join(' '),
+        };
+      }
+    } else if (user.user_type === 'employee') {
+      const idValue = user.employee_number;
+      if (idValue) {
+        qrPayload = {
+          type: 'employee',
+          employeeNumber: idValue,
+          name: [user.first_name, user.last_name].filter(Boolean).join(' '),
+        };
+      }
+    }
+
+    if (qrPayload) {
+      const qrText = JSON.stringify(qrPayload);
+      const qrDataUrl = await QRCode.toDataURL(qrText);
+      const { data: updated, error: updateError } = await supabase
+        .from(TABLE)
+        .update({ qr_code: qrDataUrl })
+        .eq('id', user.id)
+        .select('*')
+        .single();
+      if (updateError) throw updateError;
+      user = updated;
+    }
+  } catch (err) {
+    // QR generation failure should not block signup; just log server-side
+    // eslint-disable-next-line no-console
+    console.error('QR code generation error:', err);
+  }
+
+  return user;
 }
 
 async function verifyPassword(plain, hash) {
@@ -56,6 +142,7 @@ async function updatePasswordById(userId, newPassword) {
 
 module.exports = {
   findUserByEmail,
+  findUserByStudentNumber,
   createUser,
   verifyPassword,
   updatePasswordById,

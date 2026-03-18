@@ -1,5 +1,5 @@
 const { signToken } = require('../utils/jwt');
-const { findUserByEmail, createUser, verifyPassword, updatePasswordById } = require('../models/user.model');
+const { findUserByEmail, findUserByStudentNumber, createUser, verifyPassword, updatePasswordById } = require('../models/user.model');
 const { logAdminActivity, isAdmin } = require('../utils/activityLogger');
 const passwordResetTokenModel = require('../models/passwordResetToken.model');
 const { sendPasswordResetEmail } = require('../utils/sendEmail');
@@ -15,6 +15,11 @@ function buildUserResponseRow(row) {
     email: row.email,
     address: row.address,
     phone: row.phone,
+    studentNumber: row.student_number,
+    employeeNumber: row.employee_number,
+    college: row.college,
+    program: row.program,
+    qrCode: row.qr_code,
     createdAt: row.created_at,
   };
 }
@@ -31,6 +36,9 @@ async function signup(req, res) {
       phone,
       password,
       confirmPassword,
+      studentNumber,
+      college,
+      program,
     } = req.body;
 
     if (!userType || !lastName || !firstName || !email || !address || !phone || !password || !confirmPassword) {
@@ -41,9 +49,23 @@ async function signup(req, res) {
       return res.status(400).json({ message: 'Passwords do not match.' });
     }
 
+    // Additional validations based on user type
+    if (userType === 'old') {
+      if (!studentNumber || !college || !program) {
+        return res.status(400).json({ message: 'Student number, college, and program are required for old students.' });
+      }
+    }
+
     const existing = await findUserByEmail(email);
     if (existing) {
       return res.status(409).json({ message: 'Email is already registered.' });
+    }
+
+    if (userType === 'old') {
+      const existingByStudentNo = await findUserByStudentNumber(studentNumber);
+      if (existingByStudentNo) {
+        return res.status(409).json({ message: 'This student number is already registered.' });
+      }
     }
 
     const user = await createUser({
@@ -55,6 +77,9 @@ async function signup(req, res) {
       address,
       phone,
       password,
+      studentNumber: userType === 'old' ? studentNumber : undefined,
+      college: userType === 'old' ? college : undefined,
+      program: userType === 'old' ? program : undefined,
     });
 
     const token = signToken({
