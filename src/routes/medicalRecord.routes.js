@@ -12,7 +12,8 @@ router.use(authMiddleware);
 
 router.get('/patients', getRecordPatients);
 router.get('/:userId/records', getUserRecords);
-router.post('/:userId/records', uploadImage.single('image'), createUserRecord);
+// Accept multiple images for the same medical record entry
+router.post('/:userId/records', uploadImage.array('images', 10), createUserRecord);
 
 module.exports = router;
 

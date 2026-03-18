@@ -102,4 +102,17 @@ CREATE TABLE IF NOT EXISTS medical_records (
 CREATE INDEX IF NOT EXISTS idx_medical_records_user_id ON medical_records(user_id);
 CREATE INDEX IF NOT EXISTS idx_medical_records_recorded_at ON medical_records(recorded_at DESC);
 
+-- Queues (kiosk check-in)
+CREATE TABLE IF NOT EXISTS queues (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users_auth(id) ON DELETE CASCADE,
+  queue_number VARCHAR(20) NOT NULL,
+  appointment_id UUID REFERENCES appointments(id) ON DELETE SET NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'Waiting',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_queues_user_id ON queues(user_id);
+CREATE INDEX IF NOT EXISTS idx_queues_created_at ON queues(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_queues_status ON queues(status);
+
 -- For existing DB: run migrate-add-slot-definitions.sql, notifications-schema.sql, consultation-logs-schema.sql, medical-records-schema.sql

@@ -1,5 +1,6 @@
 const {
   createRecord,
+  insertRecordAttachments,
   updateRecordAttachment,
   findRecordsByUserId,
   listPatientsForRecords,
@@ -63,19 +64,48 @@ async function createUserRecord(req, res) {
       notes: notes || '',
     });
 
-    if (req.file && req.file.buffer) {
-      try {
-        const { savedPath, mime } = await compressAndSave(
-          req.file.buffer,
-          'medical-records',
-          `${record.id}.jpg`
-        );
-        await updateRecordAttachment(record.id, savedPath, mime);
-        record.attachmentPath = savedPath;
-        record.attachmentMime = mime;
-      } catch (imgErr) {
-        // eslint-disable-next-line no-console
-        console.error('Medical record image save error:', imgErr);
+    // Multi-image support: multer stores files in `req.files` when using `upload.array(...)`
+    const files = Array.isArray(req.files) ? req.files : [];
+    if (files.length > 0) {
+      const toInsert = [];
+
+      for (let i = 0; i < files.length; i += 1) {
+        const file = files[i];
+        if (!file?.buffer) continue;
+
+        try {
+          const { savedPath, mime } = await compressAndSave(
+            file.buffer,
+            'medical-records',
+            `${record.id}-${i}.jpg`
+          );
+
+          toInsert.push({
+            attachmentPath: savedPath,
+            attachmentMime: mime,
+            originalName: file.originalname,
+          });
+        } catch (imgErr) {
+          // eslint-disable-next-line no-console
+          console.error('Medical record image save error:', imgErr);
+        }
+      }
+
+      if (toInsert.length > 0) {
+        const insertedAttachments = await insertRecordAttachments(record.id, toInsert);
+        record.attachments = insertedAttachments;
+
+        // Keep legacy columns in sync for older UI parts (if columns exist).
+        const primary = toInsert[0];
+        if (primary) {
+          record.attachmentPath = primary.attachmentPath;
+          record.attachmentMime = primary.attachmentMime;
+          try {
+            await updateRecordAttachment(record.id, primary.attachmentPath, primary.attachmentMime);
+          } catch (e) {
+            // Ignore if legacy columns are not present.
+          }
+        }
       }
     }
 
@@ -83,7 +113,13 @@ async function createUserRecord(req, res) {
       user: req.user,
       actionType: 'medical_record_created',
       message: `Medical record "${record.title}" created for patient (user ${userId})`,
-      changedData: { recordId: record.id, title: record.title, patientUserId: userId, hasAttachment: !!record.attachmentPath },
+      changedData: {
+        recordId: record.id,
+        title: record.title,
+        patientUserId: userId,
+        attachmentsCount: Array.isArray(record.attachments) ? record.attachments.length : 0,
+        hasAttachment: !!record.attachmentPath,
+      },
       targetType: 'medical_record',
       targetId: record.id,
     });

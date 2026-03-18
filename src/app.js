@@ -11,6 +11,8 @@ const consultationRoutes = require('./routes/consultation.routes');
 const medicalRecordRoutes = require('./routes/medicalRecord.routes');
 const activityLogRoutes = require('./routes/activityLog.routes');
 const adminRoutes = require('./routes/admin.routes');
+const kioskRoutes = require('./routes/kiosk.routes');
+const queueRoutes = require('./routes/queue.routes');
 
 const path = require('path');
 
@@ -42,6 +44,8 @@ app.use('/api/consultations', consultationRoutes);
 app.use('/api/medical-records', medicalRecordRoutes);
 app.use('/api/activity-logs', activityLogRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/kiosk', kioskRoutes);
+app.use('/api/queues', queueRoutes);
 
 module.exports = app;
 

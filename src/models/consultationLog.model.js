@@ -65,14 +65,14 @@ async function listPatients() {
   let data;
   const { data: raw, error } = await supabase
     .from(USERS_TABLE)
-    .select('id, first_name, middle_name, last_name, email, user_type')
+    .select('id, first_name, middle_name, last_name, email, user_type, student_number, employee_number')
     .not('user_type', 'in', `(${excludeTypes.join(',')})`)
     .order('first_name', { ascending: true });
 
   if (error) {
     const fallback = await supabase
       .from(USERS_TABLE)
-      .select('id, first_name, middle_name, last_name, email, user_type')
+      .select('id, first_name, middle_name, last_name, email, user_type, student_number, employee_number')
       .order('first_name', { ascending: true });
     if (fallback.error) throw fallback.error;
     data = (fallback.data || []).filter((row) => !excludeTypes.includes(row.user_type));
@@ -83,6 +83,8 @@ async function listPatients() {
     id: row.id,
     name: [row.first_name, row.middle_name, row.last_name].filter(Boolean).join(' '),
     email: row.email,
+    studentNumber: row.student_number,
+    employeeNumber: row.employee_number,
   }));
 }
 
