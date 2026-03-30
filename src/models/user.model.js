@@ -4,6 +4,65 @@ const QRCode = require('qrcode');
 
 const TABLE = 'users_auth';
 
+/**
+ * Public origin of the React app (used inside QR codes). Set on the **server** env in production.
+ * Supports CLIENT_PUBLIC_URL, FRONTEND_URL, or PUBLIC_APP_URL (any one).
+ * Example: https://infirmary.yourschool.edu
+ */
+function getPublicClientBaseUrl() {
+  const raw =
+    process.env.CLIENT_PUBLIC_URL ||
+    process.env.FRONTEND_URL ||
+    process.env.PUBLIC_APP_URL ||
+    '';
+  const trimmed = String(raw).trim().replace(/\/$/, '');
+  if (trimmed) return trimmed;
+  if (process.env.NODE_ENV === 'production') {
+    // eslint-disable-next-line no-console
+    console.error(
+      '[infirmary] CLIENT_PUBLIC_URL is not set. QR codes will use http://localhost:5173. Add CLIENT_PUBLIC_URL (or FRONTEND_URL) to your production server environment with your live site URL.'
+    );
+  }
+  return 'http://localhost:5173';
+}
+
+function buildKioskCheckInUrl(idValue) {
+  const base = getPublicClientBaseUrl();
+  return `${base}/kiosk?checkIn=${encodeURIComponent(idValue)}`;
+}
+
+async function generateQrDataUrlForUserRow(user) {
+  const idValue = user.student_number || user.employee_number || null;
+  if (!idValue) return null;
+  const qrText = buildKioskCheckInUrl(idValue);
+  return QRCode.toDataURL(qrText);
+}
+
+/** Rebuild every stored kiosk QR image using current CLIENT_PUBLIC_URL (run once after fixing production env). */
+async function regenerateAllKioskQrCodes() {
+  const { data: rows, error } = await supabase
+    .from(TABLE)
+    .select('id, student_number, employee_number');
+
+  if (error) throw error;
+  if (!rows?.length) return { updated: 0 };
+
+  let updated = 0;
+  for (const row of rows) {
+    const idValue = row.student_number || row.employee_number;
+    if (!idValue) continue;
+    const qrDataUrl = await generateQrDataUrlForUserRow(row);
+    if (!qrDataUrl) continue;
+    const { error: upErr } = await supabase
+      .from(TABLE)
+      .update({ qr_code: qrDataUrl })
+      .eq('id', row.id);
+    if (upErr) throw upErr;
+    updated += 1;
+  }
+  return { updated, baseUrl: getPublicClientBaseUrl() };
+}
+
 async function findUserByEmail(email) {
   const { data, error } = await supabase
     .from(TABLE)
@@ -151,12 +210,9 @@ async function createUser(payload) {
       // Encode a public URL so phone cameras open the browser (JSON alone shows as plain text / "object").
       const idValue =
         qrPayload.studentNumber || qrPayload.employeeNumber || null;
-      const baseUrl = String(
-        process.env.CLIENT_PUBLIC_URL || 'http://localhost:5173'
-      ).replace(/\/$/, '');
       const qrText =
         idValue != null
-          ? `${baseUrl}/kiosk?checkIn=${encodeURIComponent(idValue)}`
+          ? buildKioskCheckInUrl(idValue)
           : JSON.stringify(qrPayload);
       const qrDataUrl = await QRCode.toDataURL(qrText);
       const { data: updated, error: updateError } = await supabase
@@ -199,5 +255,8 @@ module.exports = {
   createUser,
   verifyPassword,
   updatePasswordById,
+  getPublicClientBaseUrl,
+  buildKioskCheckInUrl,
+  regenerateAllKioskQrCodes,
 };
 

@@ -1,5 +1,5 @@
 const { findUserByStudentNumber, findUserByEmployeeNumber } = require('../models/user.model');
-const { createQueueEntry } = require('../models/queue.model');
+const { createQueueEntry, getManilaTodayKioskDates } = require('../models/queue.model');
 const { create: createNotification } = require('../models/notification.model');
 const { supabase } = require('../config/supabase');
 
@@ -148,6 +148,7 @@ async function kioskCheckIn(req, res) {
     }
 
     const queue = await createQueueEntry(user.id, appointment.id);
+    const { checkInDate, checkInDateDisplay } = getManilaTodayKioskDates();
 
     // Fire-and-forget notification so user sees a "queue created" alert in their portal
     createNotification({
@@ -163,6 +164,8 @@ async function kioskCheckIn(req, res) {
 
     return res.json({
       queueNumber: queue.queue_number,
+      checkInDate,
+      checkInDateDisplay,
       user: {
         name: [user.first_name, user.last_name].filter(Boolean).join(' '),
         studentNumber: user.student_number,

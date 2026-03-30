@@ -1,16 +1,57 @@
 const { supabase } = require('../config/supabase');
 
 const TABLE = 'queues';
+const MANILA_TZ = 'Asia/Manila';
+
+/** Start/end of "today" in Manila as UTC instants (for created_at filters). */
+function getManilaDayBoundsUtcIso() {
+  const now = new Date();
+  const ymd = new Intl.DateTimeFormat('en-CA', {
+    timeZone: MANILA_TZ,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
+  const start = new Date(`${ymd}T00:00:00+08:00`);
+  const end = new Date(`${ymd}T23:59:59.999+08:00`);
+  return {
+    startIso: start.toISOString(),
+    endIso: end.toISOString(),
+    ymd,
+  };
+}
+
+/** e.g. "March, 30, 2026" (Manila calendar date) for kiosk receipts. */
+function formatKioskReceiptDate(ymd) {
+  const instant = new Date(`${ymd}T12:00:00+08:00`);
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: MANILA_TZ,
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  }).formatToParts(instant);
+  const month = parts.find((p) => p.type === 'month')?.value || '';
+  const day = parts.find((p) => p.type === 'day')?.value || '';
+  const year = parts.find((p) => p.type === 'year')?.value || '';
+  return `${month}, ${day}, ${year}`;
+}
+
+/** Human-readable calendar date in Manila (for kiosk receipts). */
+function getManilaTodayKioskDates() {
+  const { ymd } = getManilaDayBoundsUtcIso();
+  return { checkInDate: ymd, checkInDateDisplay: formatKioskReceiptDate(ymd) };
+}
 
 async function createQueueEntry(userId, appointmentId = null) {
-  // Prevent double queueing for the same user on the same day
-  const today = new Date().toISOString().slice(0, 10); // yyyy-MM-dd
+  const { startIso, endIso } = getManilaDayBoundsUtcIso();
+
+  // Prevent double queueing for the same user on the same calendar day (Manila)
   const { data: existing, error: existingErr } = await supabase
     .from(TABLE)
     .select('*')
     .eq('user_id', userId)
-    .gte('created_at', `${today}T00:00:00`)
-    .lte('created_at', `${today}T23:59:59.999999`)
+    .gte('created_at', startIso)
+    .lte('created_at', endIso)
     .order('created_at', { ascending: false })
     .limit(1)
     .maybeSingle();
@@ -18,21 +59,23 @@ async function createQueueEntry(userId, appointmentId = null) {
   if (existingErr) throw existingErr;
   if (existing) return existing;
 
-  // Simple incremental queue number: Q-001, Q-002, ...
-  const { data: last, error: lastErr } = await supabase
+  // Queue numbers reset each Manila day: Q-001, Q-002, ... for today only
+  const { data: todayQueues, error: tqErr } = await supabase
     .from(TABLE)
     .select('queue_number')
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
+    .gte('created_at', startIso)
+    .lte('created_at', endIso);
 
-  if (lastErr) throw lastErr;
+  if (tqErr) throw tqErr;
 
-  let nextNumber = 1;
-  if (last?.queue_number?.startsWith('Q-')) {
-    const parsed = parseInt(last.queue_number.slice(2), 10);
-    if (!Number.isNaN(parsed)) nextNumber = parsed + 1;
+  let maxNum = 0;
+  for (const row of todayQueues || []) {
+    if (row.queue_number?.startsWith('Q-')) {
+      const parsed = parseInt(row.queue_number.slice(2), 10);
+      if (!Number.isNaN(parsed) && parsed > maxNum) maxNum = parsed;
+    }
   }
+  const nextNumber = maxNum + 1;
 
   const newQueue = `Q-${String(nextNumber).padStart(3, '0')}`;
 
@@ -137,5 +180,7 @@ module.exports = {
   createQueueEntry,
   listQueues,
   updateQueueStatus,
+  getManilaDayBoundsUtcIso,
+  getManilaTodayKioskDates,
 };
 
