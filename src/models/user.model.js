@@ -148,7 +148,16 @@ async function createUser(payload) {
     }
 
     if (qrPayload) {
-      const qrText = JSON.stringify(qrPayload);
+      // Encode a public URL so phone cameras open the browser (JSON alone shows as plain text / "object").
+      const idValue =
+        qrPayload.studentNumber || qrPayload.employeeNumber || null;
+      const baseUrl = String(
+        process.env.CLIENT_PUBLIC_URL || 'http://localhost:5173'
+      ).replace(/\/$/, '');
+      const qrText =
+        idValue != null
+          ? `${baseUrl}/kiosk?checkIn=${encodeURIComponent(idValue)}`
+          : JSON.stringify(qrPayload);
       const qrDataUrl = await QRCode.toDataURL(qrText);
       const { data: updated, error: updateError } = await supabase
         .from(TABLE)
