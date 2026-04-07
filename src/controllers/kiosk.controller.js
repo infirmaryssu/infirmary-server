@@ -53,6 +53,17 @@ async function kioskCheckIn(req, res) {
         if (!value) return null;
 
         if (typeof value === 'string') {
+          const checkInMatch = value.match(/[?&]checkIn=([^&\s#]+)/i);
+          if (checkInMatch?.[1]) {
+            let decoded = checkInMatch[1];
+            try {
+              decoded = decodeURIComponent(decoded);
+            } catch {
+              // keep as-is
+            }
+            const fromParam = extractId(decoded);
+            if (fromParam) return fromParam;
+          }
           // Support scanners that return plain IDs instead of JSON.
           const studentMatch = value.match(/\b(?:NS-\d+|\d{2}-\d+)\b/i);
           const employeeMatch = value.match(/\bEM-\d+\b/i);
@@ -143,6 +154,8 @@ async function kioskCheckIn(req, res) {
           name: [user.first_name, user.last_name].filter(Boolean).join(' '),
           studentNumber: user.student_number,
           employeeNumber: user.employee_number,
+          college: user.college || null,
+          program: user.program || null,
         },
       });
     }
@@ -170,6 +183,8 @@ async function kioskCheckIn(req, res) {
         name: [user.first_name, user.last_name].filter(Boolean).join(' '),
         studentNumber: user.student_number,
         employeeNumber: user.employee_number,
+        college: user.college || null,
+        program: user.program || null,
       },
       appointment: {
         code: appointment.appointment_code,
